@@ -1,4 +1,3 @@
-%%writefile app_segmentacion.py
 import os
 import joblib
 import numpy as np
@@ -16,7 +15,6 @@ st.caption(
     "Exploración visual interactiva de segmentos y clasificación de nuevos clientes."
 )
 
-# Nombres exactos de variables según el proyecto
 FEATURE_COLS = [
     "Antiguedad_Meses",
     "Recencia_Dias",
@@ -26,7 +24,6 @@ FEATURE_COLS = [
     "Descuento_Promedio_Pct",
 ]
 
-# Descripciones y ofertas por defecto (se enriquecen si existe cluster_info.pkl)
 DEFAULT_CLUSTER_PROFILES = {
     0: {
         "nombre": "Clúster 0",
@@ -68,15 +65,12 @@ def load_segmented_data():
 @st.cache_resource
 def load_model_and_scaler():
     model = None
-    model_file = None
     for path in ["kmeans_model.pkl", "modelo.joblib", "modelo_cluster.joblib"]:
         if os.path.exists(path):
             model = joblib.load(path)
-            model_file = path
             break
 
     scaler = None
-    scaler_file = None
     for path in [
         "scaler_model.joblib",
         "scaler_model.pkl",
@@ -85,7 +79,6 @@ def load_model_and_scaler():
     ]:
         if os.path.exists(path):
             scaler = joblib.load(path)
-            scaler_file = path
             break
 
     cluster_info = None
@@ -95,7 +88,7 @@ def load_model_and_scaler():
         except Exception:
             cluster_info = None
 
-    return model, model_file, scaler, scaler_file, cluster_info
+    return model, scaler, cluster_info
 
 
 def get_cluster_details(cluster_id, cluster_info):
@@ -128,7 +121,7 @@ def get_cluster_details(cluster_id, cluster_info):
 
 
 df_seg, data_source = load_segmented_data()
-model, model_file, scaler, scaler_file, cluster_info = load_model_and_scaler()
+model, scaler, cluster_info = load_model_and_scaler()
 
 # ==============================================================================
 # SECCIÓN 1: EXPLORACIÓN VISUAL DE LOS CLÚSTERES
@@ -138,7 +131,6 @@ st.header("1. Exploración Visual de los Clústeres")
 if df_seg is not None and not df_seg.empty:
     st.caption(f"Fuente de datos cargada: `{data_source}` ({len(df_seg):,} registros)")
 
-    # Detectar columna de clúster
     cluster_col_candidates = [
         c
         for c in df_seg.columns
@@ -152,10 +144,9 @@ if df_seg is not None and not df_seg.empty:
         available_for_pred = [c for c in FEATURE_COLS if c in df_seg.columns]
         if len(available_for_pred) == len(FEATURE_COLS):
             X_tmp = df_seg[FEATURE_COLS].dropna()
-            if scaler is not None:
-                X_tmp_scaled = scaler.transform(X_tmp)
-            else:
-                X_tmp_scaled = X_tmp
+            X_tmp_scaled = (
+                scaler.transform(X_tmp) if scaler is not None else X_tmp
+            )
             df_seg = df_seg.loc[X_tmp.index].copy()
             df_seg["Cluster"] = model.predict(X_tmp_scaled)
             cluster_col = "Cluster"
@@ -193,10 +184,11 @@ if df_seg is not None and not df_seg.empty:
         with ctrl_col3:
             y_axis = st.selectbox("Eje Y:", numeric_cols, index=default_y)
         with ctrl_col4:
-            if dim_mode == "3D":
-                z_axis = st.selectbox("Eje Z:", numeric_cols, index=default_z)
-            else:
-                z_axis = None
+            z_axis = (
+                st.selectbox("Eje Z:", numeric_cols, index=default_z)
+                if dim_mode == "3D"
+                else None
+            )
 
         plot_df = df_seg.copy()
         plot_df[cluster_col] = plot_df[cluster_col].astype(str)
@@ -239,7 +231,7 @@ if df_seg is not None and not df_seg.empty:
 else:
     st.warning(
         "No se encontró un CSV segmentado (`andes_retail_segmentado.csv` o `andes_retail_listo_clustering.csv`) "
-        "en el directorio actual. Súbelo al repositorio junto con este script para visualizar el gráfico."
+        "en el repositorio."
     )
 
 st.divider()
@@ -309,7 +301,6 @@ if submitted:
     if model is not None:
         X_in = nuevo_cliente.copy()
 
-        # Respetar nombres de columnas si el scaler los guarda
         if scaler is not None:
             if hasattr(scaler, "feature_names_in_"):
                 X_in = X_in[list(scaler.feature_names_in_)]
@@ -330,7 +321,9 @@ if submitted:
 
         detalles = get_cluster_details(pred_cluster, cluster_info)
 
-        st.success(f"Segmento asignado: **{detalles['nombre']}** (Clúster {pred_cluster})")
+        st.success(
+            f"Segmento asignado: **{detalles['nombre']}** (Clúster {pred_cluster})"
+        )
 
         res_col1, res_col2 = st.columns(2)
         with res_col1:
@@ -344,6 +337,6 @@ if submitted:
             st.dataframe(nuevo_cliente, use_container_width=True)
     else:
         st.error(
-            "No se encontró un modelo serializado (`kmeans_model.pkl` o `modelo.joblib`). "
-            "Asegúrate de incluir el modelo y su escalador en el mismo directorio al subir a GitHub."
+            "No se encontró un modelo serializado (`kmeans_model.pkl` o `modelo.joblib`) "
+            "en el repositorio."
         )
